@@ -113,6 +113,130 @@ export function interpretSimilarity(cosineSim: number): {
 }
 
 /**
+ * Analyze semantic relationship between two sentences
+ */
+export function analyzeSemanticRelationship(
+  sentence1: string,
+  sentence2: string,
+  cosineSim: number,
+  euclideanDist: number
+): {
+  relationshipType: string;
+  semanticInsights: string[];
+  strengthIndicators: string[];
+} {
+  const insights: string[] = []
+  const indicators: string[] = []
+  let relationshipType = ''
+
+  // Analyze sentence structure and content
+  const words1 = sentence1.toLowerCase().split(/\s+/)
+  const words2 = sentence2.toLowerCase().split(/\s+/)
+  const commonWords = words1.filter(word => words2.includes(word))
+  const uniqueWords1 = words1.filter(word => !words2.includes(word))
+  const uniqueWords2 = words2.filter(word => !words1.includes(word))
+
+  // Determine relationship type based on similarity
+  if (cosineSim >= 0.8) {
+    relationshipType = 'Highly Similar'
+    insights.push('These sentences express very similar concepts or ideas')
+    insights.push('Likely discussing the same topic with similar vocabulary')
+  } else if (cosineSim >= 0.6) {
+    relationshipType = 'Moderately Similar'
+    insights.push('Sentences share common themes but may have different perspectives')
+    insights.push('Similar semantic field with some conceptual overlap')
+  } else if (cosineSim >= 0.4) {
+    relationshipType = 'Somewhat Related'
+    insights.push('Some conceptual connection but distinct meanings')
+    insights.push('May share domain knowledge or context')
+  } else if (cosineSim >= 0.2) {
+    relationshipType = 'Loosely Related'
+    insights.push('Minimal semantic overlap between concepts')
+    insights.push('Different topics with possible tangential connections')
+  } else {
+    relationshipType = 'Semantically Distinct'
+    insights.push('Sentences discuss different topics or domains')
+    insights.push('No significant semantic relationship detected')
+  }
+
+  // Add word-level analysis
+  if (commonWords.length > 0) {
+    indicators.push(`${commonWords.length} shared words: ${commonWords.slice(0, 3).join(', ')}${commonWords.length > 3 ? '...' : ''}`)
+  }
+  
+  if (uniqueWords1.length > 0) {
+    indicators.push(`Unique to sentence 1: ${uniqueWords1.slice(0, 3).join(', ')}${uniqueWords1.length > 3 ? '...' : ''}`)
+  }
+  
+  if (uniqueWords2.length > 0) {
+    indicators.push(`Unique to sentence 2: ${uniqueWords2.slice(0, 3).join(', ')}${uniqueWords2.length > 3 ? '...' : ''}`)
+  }
+
+  // Distance-based insights
+  if (euclideanDist < 1.0) {
+    indicators.push('Very close in embedding space (high semantic similarity)')
+  } else if (euclideanDist < 2.0) {
+    indicators.push('Moderately close in embedding space')
+  } else {
+    indicators.push('Distant in embedding space (different semantic regions)')
+  }
+
+  return {
+    relationshipType,
+    semanticInsights: insights,
+    strengthIndicators: indicators
+  }
+}
+
+/**
+ * Enhanced sentence comparison with semantic analysis
+ */
+export function compareSemanticSentences(
+  sentence1: string,
+  sentence2: string,
+  embedding1: number[],
+  embedding2: number[]
+): ComparisonResult & {
+  semanticAnalysis: ReturnType<typeof analyzeSemanticRelationship>;
+  differenceHighlights: string[];
+} {
+  const metrics = calculateSimilarityMetrics(embedding1, embedding2)
+  const { interpretation, confidenceLevel } = interpretSimilarity(metrics.cosineSimilarity)
+  const semanticAnalysis = analyzeSemanticRelationship(
+    sentence1, 
+    sentence2, 
+    metrics.cosineSimilarity, 
+    metrics.euclideanDistance
+  )
+
+  // Generate difference highlights
+  const differenceHighlights: string[] = []
+  
+  if (metrics.cosineSimilarity < 0.3) {
+    differenceHighlights.push('Strong semantic divergence detected')
+  }
+  
+  if (metrics.euclideanDistance > 2.0) {
+    differenceHighlights.push('Large distance in conceptual space')
+  }
+  
+  const lengthDiff = Math.abs(sentence1.length - sentence2.length)
+  if (lengthDiff > 50) {
+    differenceHighlights.push('Significant difference in sentence length')
+  }
+
+  return {
+    sentence1,
+    sentence2,
+    metrics,
+    interpretation,
+    confidenceLevel,
+    semanticAnalysis,
+    differenceHighlights
+  }
+}
+
+/**
  * Compare two sentences and return detailed analysis
  */
 export function compareSentences(

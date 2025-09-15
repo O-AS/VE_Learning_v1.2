@@ -7,6 +7,8 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { ModelSelector } from '@/components/model-selector'
+import { ModelComparison } from '@/components/model-comparison'
 import { useToast } from '@/hooks/use-toast'
 import { 
   EmbeddingData, 
@@ -15,8 +17,9 @@ import {
   ComparisonResult,
   HistoryEntry 
 } from '@/types/embeddings'
+import { AVAILABLE_MODELS } from '@/types/models'
 import { reduceDimensions } from '@/lib/dimensionality-reduction'
-import { compareSentences } from '@/lib/similarity'
+import { compareSentences, compareSemanticSentences } from '@/lib/similarity'
 import { 
   Plus, 
   Play, 
@@ -29,7 +32,8 @@ import {
   TrendingUp,
   BarChart3,
   Eye,
-  Layers
+  Layers,
+  Brain
 } from 'lucide-react'
 
 // Dynamically import Plotly to avoid SSR issues
@@ -40,6 +44,7 @@ const Plot = dynamic(() => import('react-plotly.js'), {
 
 export function EmbeddingsVisualizer() {
   const [sentences, setSentences] = useState<string[]>([''])
+  const [selectedModel, setSelectedModel] = useState<string>('universal-sentence-encoder')
   const [isLoading, setIsLoading] = useState(false)
   const [embeddings, setEmbeddings] = useState<EmbeddingData[]>([])
   const [processedData, setProcessedData] = useState<ProcessedEmbeddings | null>(null)
@@ -53,6 +58,7 @@ export function EmbeddingsVisualizer() {
   })
   const [selectedSentence, setSelectedSentence] = useState<string | null>(null)
   const [showSettings, setShowSettings] = useState(false)
+  const [showModelComparison, setShowModelComparison] = useState(false)
 
   const { toast } = useToast()
 
@@ -84,7 +90,16 @@ export function EmbeddingsVisualizer() {
       ].slice(0, dimensions)
     })
 
-    return createPlotlyData(points, sentences, title)
+    // Return simple plotly data structure
+    return {
+      x: points.map(p => p[0]),
+      y: points.map(p => p[1]),
+      z: dimensions === 3 ? points.map(p => p[2]) : undefined,
+      text: sentences,
+      mode: 'markers+text',
+      type: dimensions === 3 ? 'scatter3d' : 'scatter',
+      marker: { size: 12, color: 'blue' }
+    }
   }
 
   const generateEmbeddings = async () => {
@@ -102,7 +117,8 @@ export function EmbeddingsVisualizer() {
     setIsLoading(true)
     
     try {
-      console.log('Starting embedding generation for:', validSentences)
+      const currentModel = AVAILABLE_MODELS.find(m => m.id === selectedModel)
+      console.log('Starting embedding generation for:', validSentences, 'using model:', currentModel?.name)
       
       let response: Response
       let apiUrl = '/api/embeddings'
@@ -114,7 +130,10 @@ export function EmbeddingsVisualizer() {
           headers: {
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify({ sentences: validSentences })
+          body: JSON.stringify({ 
+            sentences: validSentences,
+            model: selectedModel 
+          })
         })
         
         if (!response.ok) {
@@ -130,7 +149,10 @@ export function EmbeddingsVisualizer() {
           headers: {
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify({ sentences: validSentences })
+          body: JSON.stringify({ 
+            sentences: validSentences,
+            model: selectedModel 
+          })
         })
         
         if (!response.ok) {
@@ -166,12 +188,12 @@ export function EmbeddingsVisualizer() {
       const processed = await reduceDimensions(embeddingData, config)
       setProcessedData(processed)
       
-      // Generate comparisons
-      console.log('Generating similarity comparisons...')
-      const newComparisons: ComparisonResult[] = []
+      // Generate comparisons with enhanced semantic analysis
+      console.log('Generating enhanced similarity comparisons...')
+      const newComparisons: any[] = []
       for (let i = 0; i < embeddingData.length; i++) {
         for (let j = i + 1; j < embeddingData.length; j++) {
-          const comparison = compareSentences(
+          const comparison = compareSemanticSentences(
             embeddingData[i].sentence,
             embeddingData[j].sentence,
             embeddingData[i].embedding,
@@ -254,9 +276,18 @@ export function EmbeddingsVisualizer() {
   }
 
   const getVisualizationData = () => {
-    if (!processedData) return null
+    if (!processedData) {
+      console.log('No processed data available for visualization')
+      return null
+    }
 
     const { reduced } = processedData
+    console.log('Creating visualization with reduced data:', reduced)
+    
+    if (!reduced || reduced.length === 0) {
+      console.log('Reduced data is empty, cannot create visualization')
+      return null
+    }
     
     const trace: any = {
       x: reduced.map(d => d.x),
@@ -280,6 +311,7 @@ export function EmbeddingsVisualizer() {
       type: config.dimensions === 3 ? 'scatter3d' : 'scatter'
     }
 
+    console.log('Created trace for visualization:', trace)
     return [trace]
   }
 
@@ -313,9 +345,29 @@ export function EmbeddingsVisualizer() {
   }
 
   return (
-    <div className="h-full flex flex-col lg:flex-row gap-6 p-6">
+    <div className="min-h-full flex flex-col lg:flex-row gap-6 p-6">
       {/* Left Panel - Input and Configuration */}
       <div className="lg:w-1/3 space-y-6">
+        {/* Model Selection */}
+        <Card className="shadow-lg">
+          <CardHeader>
+            <CardTitle className="flex items-center space-x-2">
+              <Brain className="w-5 h-5 text-indigo-600" />
+              <span>Embedding Model</span>
+            </CardTitle>
+            <CardDescription>
+              Choose the AI model for generating sentence embeddings
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ModelSelector 
+              selectedModel={selectedModel}
+              onModelChange={setSelectedModel}
+              showDetails={true}
+            />
+          </CardContent>
+        </Card>
+
         {/* Sentence Input */}
         <Card className="shadow-lg">
           <CardHeader>
@@ -380,6 +432,17 @@ export function EmbeddingsVisualizer() {
                   <Play className="w-4 h-4 mr-2" />
                 )}
                 {isLoading ? 'Analyzing...' : 'Analyze'}
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setSentences(['I love machine learning', 'AI is fascinating', 'Deep learning is complex'])
+                }}
+                className="px-3"
+                title="Load test sentences"
+              >
+                🧪
               </Button>
             </div>
           </CardContent>
@@ -499,7 +562,27 @@ export function EmbeddingsVisualizer() {
 
       {/* Right Panel - Visualization and Results */}
       <div className="lg:w-2/3 space-y-6">
-        {/* Visualization */}
+        {/* Tab Navigation */}
+        <div className="flex space-x-2">
+          <Button
+            variant={!showModelComparison ? 'default' : 'outline'}
+            onClick={() => setShowModelComparison(false)}
+            className="flex-1"
+          >
+            Sentence Analysis
+          </Button>
+          <Button
+            variant={showModelComparison ? 'default' : 'outline'}
+            onClick={() => setShowModelComparison(true)}
+            className="flex-1"
+          >
+            Model Comparison
+          </Button>
+        </div>
+
+        {!showModelComparison ? (
+          <>
+            {/* Visualization */}
         <Card className="shadow-lg">
           <CardHeader>
             <CardTitle className="flex items-center space-x-2">
@@ -513,12 +596,38 @@ export function EmbeddingsVisualizer() {
           <CardContent>
             {processedData ? (
               <div className="w-full h-96">
-                <Plot
-                  data={getVisualizationData() || []}
-                  layout={plotLayout}
-                  config={plotConfig}
-                  style={{ width: '100%', height: '100%' }}
-                />
+                {(() => {
+                  const vizData = getVisualizationData()
+                  console.log('Rendering Plot with data:', vizData)
+                  
+                  if (!vizData || vizData.length === 0) {
+                    return (
+                      <div className="w-full h-full bg-yellow-50 dark:bg-yellow-900/20 rounded-lg flex items-center justify-center border-2 border-dashed border-yellow-200 dark:border-yellow-700">
+                        <div className="text-center">
+                          <Target className="w-12 h-12 text-yellow-500 mx-auto mb-4" />
+                          <p className="text-yellow-700 dark:text-yellow-300 font-medium">
+                            Visualization data processing...
+                          </p>
+                          <p className="text-yellow-600 dark:text-yellow-400 text-sm">
+                            Please wait while we prepare your embeddings visualization
+                          </p>
+                        </div>
+                      </div>
+                    )
+                  }
+                  
+                  return (
+                    <Plot
+                      data={vizData}
+                      layout={plotLayout}
+                      config={plotConfig}
+                      style={{ width: '100%', height: '100%' }}
+                      onError={(err) => {
+                        console.error('Plot rendering error:', err)
+                      }}
+                    />
+                  )
+                })()}
               </div>
             ) : (
               <div className="w-full h-96 bg-gray-50 dark:bg-gray-800 rounded-lg flex items-center justify-center border-2 border-dashed border-gray-200 dark:border-gray-700">
@@ -542,21 +651,21 @@ export function EmbeddingsVisualizer() {
             <CardHeader>
               <CardTitle className="flex items-center space-x-2">
                 <BarChart3 className="w-5 h-5 text-orange-600" />
-                <span>Similarity Analysis</span>
+                <span>Semantic Similarity Analysis</span>
               </CardTitle>
               <CardDescription>
-                Quantitative comparison of sentence similarities
+                Detailed semantic relationship analysis with similarity metrics
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <div className="space-y-4 max-h-64 overflow-y-auto">
+              <div className="space-y-6 max-h-96 overflow-y-auto pr-2">
                 {comparisons.map((comparison, index) => (
                   <motion.div
                     key={index}
                     initial={{ opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ delay: index * 0.1 }}
-                    className={`p-4 rounded-lg border-l-4 ${
+                    className={`p-5 rounded-lg border-l-4 ${
                       comparison.confidenceLevel === 'high' 
                         ? 'border-green-500 bg-green-50 dark:bg-green-900/20'
                         : comparison.confidenceLevel === 'medium'
@@ -564,39 +673,89 @@ export function EmbeddingsVisualizer() {
                         : 'border-red-500 bg-red-50 dark:bg-red-900/20'
                     }`}
                   >
-                    <div className="space-y-2">
-                      <div className="grid grid-cols-2 gap-4 text-sm">
-                        <div>
-                          <p className="font-medium text-gray-700 dark:text-gray-300">Sentence 1:</p>
-                          <p className="text-gray-600 dark:text-gray-400 truncate">{comparison.sentence1}</p>
+                    <div className="space-y-4">
+                      {/* Sentence Comparison */}
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+                        <div className="p-3 bg-white dark:bg-gray-800 rounded border">
+                          <p className="font-medium text-gray-700 dark:text-gray-300 mb-1">Sentence 1:</p>
+                          <p className="text-gray-600 dark:text-gray-400">{comparison.sentence1}</p>
                         </div>
-                        <div>
-                          <p className="font-medium text-gray-700 dark:text-gray-300">Sentence 2:</p>
-                          <p className="text-gray-600 dark:text-gray-400 truncate">{comparison.sentence2}</p>
+                        <div className="p-3 bg-white dark:bg-gray-800 rounded border">
+                          <p className="font-medium text-gray-700 dark:text-gray-300 mb-1">Sentence 2:</p>
+                          <p className="text-gray-600 dark:text-gray-400">{comparison.sentence2}</p>
                         </div>
                       </div>
                       
-                      <div className="flex items-center justify-between">
-                        <div className="flex space-x-4 text-sm">
-                          <span className="font-medium">
-                            Cosine Similarity: <span className="text-blue-600">{comparison.metrics.cosineSimilarity.toFixed(3)}</span>
-                          </span>
-                          <span className="font-medium">
-                            Distance: <span className="text-purple-600">{comparison.metrics.euclideanDistance.toFixed(3)}</span>
-                          </span>
+                      {/* Semantic Relationship */}
+                      {comparison.semanticAnalysis && (
+                        <div className="bg-blue-50 dark:bg-blue-900/20 p-3 rounded">
+                          <div className="flex items-center justify-between mb-2">
+                            <span className="font-semibold text-blue-800 dark:text-blue-200">
+                              {comparison.semanticAnalysis.relationshipType}
+                            </span>
+                            <span className={`px-2 py-1 rounded text-xs font-medium ${
+                              comparison.confidenceLevel === 'high' 
+                                ? 'bg-green-200 text-green-800'
+                                : comparison.confidenceLevel === 'medium'
+                                ? 'bg-yellow-200 text-yellow-800'
+                                : 'bg-red-200 text-red-800'
+                            }`}>
+                              {comparison.confidenceLevel} confidence
+                            </span>
+                          </div>
+                          <div className="text-xs text-blue-700 dark:text-blue-300 space-y-1">
+                            {comparison.semanticAnalysis.semanticInsights.map((insight, i) => (
+                              <p key={i}>• {insight}</p>
+                            ))}
+                          </div>
                         </div>
-                        <span className={`px-2 py-1 rounded text-xs font-medium ${
-                          comparison.confidenceLevel === 'high' 
-                            ? 'bg-green-200 text-green-800'
-                            : comparison.confidenceLevel === 'medium'
-                            ? 'bg-yellow-200 text-yellow-800'
-                            : 'bg-red-200 text-red-800'
-                        }`}>
-                          {comparison.confidenceLevel} confidence
-                        </span>
-                      </div>
+                      )}
                       
-                      <p className="text-sm text-gray-700 dark:text-gray-300 italic">
+                      {/* Metrics */}
+                      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
+                        <div className="text-center p-2 bg-white dark:bg-gray-800 rounded border">
+                          <p className="font-medium text-blue-600">Cosine Similarity</p>
+                          <p className="text-lg font-bold">{comparison.metrics.cosineSimilarity.toFixed(3)}</p>
+                        </div>
+                        <div className="text-center p-2 bg-white dark:bg-gray-800 rounded border">
+                          <p className="font-medium text-purple-600">Euclidean Distance</p>
+                          <p className="text-lg font-bold">{comparison.metrics.euclideanDistance.toFixed(3)}</p>
+                        </div>
+                        <div className="text-center p-2 bg-white dark:bg-gray-800 rounded border">
+                          <p className="font-medium text-green-600">Dot Product</p>
+                          <p className="text-lg font-bold">{comparison.metrics.dotProduct.toFixed(3)}</p>
+                        </div>
+                        <div className="text-center p-2 bg-white dark:bg-gray-800 rounded border">
+                          <p className="font-medium text-orange-600">Manhattan Distance</p>
+                          <p className="text-lg font-bold">{comparison.metrics.manhattanDistance.toFixed(3)}</p>
+                        </div>
+                      </div>
+
+                      {/* Semantic Indicators */}
+                      {comparison.semanticAnalysis && comparison.semanticAnalysis.strengthIndicators.length > 0 && (
+                        <div className="bg-gray-50 dark:bg-gray-800 p-3 rounded">
+                          <p className="font-medium text-gray-700 dark:text-gray-300 mb-2">Analysis Details:</p>
+                          <div className="text-xs text-gray-600 dark:text-gray-400 space-y-1">
+                            {comparison.semanticAnalysis.strengthIndicators.map((indicator, i) => (
+                              <p key={i}>• {indicator}</p>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Difference Highlights */}
+                      {comparison.differenceHighlights && comparison.differenceHighlights.length > 0 && (
+                        <div className="bg-red-50 dark:bg-red-900/20 p-3 rounded">
+                          <p className="font-medium text-red-700 dark:text-red-300 mb-2">Key Differences:</p>
+                          <div className="text-xs text-red-600 dark:text-red-400 space-y-1">
+                            {comparison.differenceHighlights.map((highlight, i) => (
+                              <p key={i}>• {highlight}</p>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      
+                      <p className="text-sm text-gray-700 dark:text-gray-300 italic border-t pt-2">
                         {comparison.interpretation}
                       </p>
                     </div>
@@ -605,6 +764,11 @@ export function EmbeddingsVisualizer() {
               </div>
             </CardContent>
           </Card>
+        )}
+          </>
+        ) : (
+          /* Model Comparison Section */
+          <ModelComparison />
         )}
       </div>
     </div>
